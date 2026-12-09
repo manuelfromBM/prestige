@@ -509,18 +509,62 @@ function FieldInput({ field, value, onChange }: { field: Field; value: string | 
         </div>
       ) : field.type === "number" ? (
         <input {...common} type="number" inputMode="numeric" min={0} />
+      ) : field.type === "image" ? (
+        <ImageUpload id={id} value={text} optional={field.optional} onChange={onChange} />
       ) : (
-        <input {...common} type={field.type === "text" ? "text" : "url"} autoComplete="off" />
+        <input {...common} type={field.type === "url" ? "url" : "text"} autoComplete="off" />
       )}
       {field.type === "money" && text !== "" && Number.isFinite(Number(text)) && (
         <span className={styles.hint}>Se muestra como {clp.format(Number(text))}</span>
       )}
-      {field.type === "image" && <ImagePreview src={text} />}
       {field.hint && <span className={styles.hint}>{field.hint}</span>}
-      {field.type === "image" && (
-        <span className={styles.hint}>Pega el enlace de una imagen (https://…) o una ruta de la carpeta public (/foto.jpg).</span>
-      )}
+      {field.type === "image" && <span className={styles.hint}>Elige una foto desde tu equipo o celular (máx. 10 MB).</span>}
     </div>
+  );
+}
+
+// Límite del plan gratis de Cloudinary para imágenes
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+function ImageUpload({ id, value, optional, onChange }: { id: string; value: string; optional?: boolean; onChange: (url: string) => void }) {
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function upload(e: React.ChangeEvent<HTMLInputElement>) {
+    const input = e.target;
+    const file = input.files?.[0];
+    input.value = ""; // permite volver a elegir el mismo archivo
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return setError("El archivo debe ser una imagen.");
+    if (file.size > MAX_UPLOAD_BYTES) return setError("La imagen pesa más de 10 MB.");
+
+    setError(null);
+    setUploading(true);
+    try {
+      onChange(await api.uploadImage(file));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "No pudimos subir la imagen.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return (
+    <>
+      <ImagePreview src={value} />
+      <span className={styles.upload}>
+        <label className={`${styles.btnGhost} ${uploading ? styles.uploadBusy : ""}`}>
+          {uploading ? "Subiendo…" : value ? "Cambiar foto" : "Subir foto"}
+          <input id={id} type="file" accept="image/*" onChange={upload} disabled={uploading} hidden />
+        </label>
+        {optional && value && !uploading && (
+          <button type="button" className={styles.btnGhost} onClick={() => onChange("")}>
+            Quitar
+          </button>
+        )}
+        {error && <span className={styles.previewError}>{error}</span>}
+      </span>
+    </>
   );
 }
 
@@ -530,9 +574,9 @@ function ImagePreview({ src }: { src: string }) {
   return (
     <span className={styles.preview}>
       {failed === src ? (
-        <span className={styles.previewError}>No se pudo cargar la imagen. Revisa el enlace.</span>
+        <span className={styles.previewError}>No se pudo cargar la imagen. Vuelve a subirla.</span>
       ) : (
-        // Vista previa de un enlace cualquiera mientras se escribe: next/image fallaría con URLs a medio escribir
+        // Vista previa simple: también muestra imágenes antiguas de dominios no declarados en next.config.ts
         // eslint-disable-next-line @next/next/no-img-element
         <img src={src} alt="Vista previa" onError={() => setFailed(src)} />
       )}

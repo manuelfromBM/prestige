@@ -12,8 +12,8 @@ export default function Hero() {
       {/* Imagen de fondo */}
       <div className={styles.bg}>
         <Image
-          src="https://images.unsplash.com/photo-1585747860715-2ba37e788b70?w=1600&q=80"
-          alt="Barbería"
+          src="/previa.jpeg"
+          alt="Interior de Prestige Barber"
           fill
           priority
           sizes="100vw"

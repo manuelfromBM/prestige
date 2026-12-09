@@ -577,6 +577,22 @@ textarea.input {
 
 .toggleField .switch { margin-top: 0.1rem; }
 
+.upload {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.upload label { cursor: pointer; }
+
+.uploadBusy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.upload .previewError { height: auto; padding: 0; }
+
 .preview {
   display: block;
   width: 160px;

@@ -1,0 +1,6 @@
+seleccion multiple para los servicios en el agendamiento
+
+servicios, anadir tipos e imagenes para los servicios y ahi 
+ingresar precios, por ejemplo, elijo un diseno, seguhn el tipo y las referencias visuales es que se escoje el presio
+-promociones
+detalle servicio

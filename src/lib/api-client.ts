@@ -3,6 +3,7 @@
 import type { AllContent, ContentInput, ContentItems, ContentKind } from "@/src/server/domain/content";
 import type { Appointment, EmailStatus } from "@/src/server/domain/types";
 import type { Availability, CreateAppointmentInput } from "@/src/server/services/booking-service";
+import type { UploadSignature } from "@/src/server/cloudinary";
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
@@ -65,4 +66,18 @@ export const api = {
 
   reorderContent: (kind: ContentKind, ids: number[]) =>
     request<{ ok: true }>(`/api/admin/${kind}`, { method: "PATCH", body: JSON.stringify({ ids }) }),
+
+  // Pide una firma al backend y sube el archivo directo a Cloudinary; devuelve la URL pública
+  uploadImage: async (file: File) => {
+    const { url, params } = await request<UploadSignature>("/api/admin/uploads", { method: "POST" });
+    const form = new FormData();
+    for (const [key, value] of Object.entries(params)) form.append(key, value);
+    form.append("file", file);
+    const res = await fetch(url, { method: "POST", body: form });
+    const body = await res.json().catch(() => null);
+    if (!res.ok || typeof body?.secure_url !== "string") {
+      throw new ApiError(res.status, "UPLOAD", body?.error?.message ?? "No pudimos subir la imagen.");
+    }
+    return body.secure_url as string;
+  },
 };
