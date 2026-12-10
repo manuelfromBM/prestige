@@ -7,7 +7,12 @@ export async function POST(request: Request) {
   return handle(async () => {
     const body = await readJson<Partial<CreateAppointmentInput>>(request);
     return bookingService.createAppointment({
-      serviceId: Number(body.serviceId),
+      items: Array.isArray(body.items)
+        ? body.items.map((i) => ({
+            serviceId: Number(i?.serviceId),
+            variantId: i?.variantId == null ? null : Number(i.variantId),
+          }))
+        : [],
       barberId: body.barberId == null ? null : Number(body.barberId),
       date: String(body.date ?? ""),
       startMinute: Number(body.startMinute),

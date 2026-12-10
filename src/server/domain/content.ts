@@ -14,13 +14,28 @@ interface Sortable {
   sortOrder: number;
 }
 
+// Tipo de un servicio. `id` null = tipo nuevo que aún no se guarda.
+export interface VariantItem {
+  id: number | null;
+  name: string;
+  description: string;
+  images: string[]; // fotos de referencia
+  durationMin: number;
+  price: number; // CLP
+  active: boolean;
+}
+
+export const MAX_VARIANT_IMAGES = 6;
+
 export interface ServiceItem extends Sortable {
   name: string;
   description: string;
   imageUrl: string;
   tag: string | null;
-  durationMin: number;
-  price: number; // CLP
+  // Solo para servicios sin tipos; con tipos visibles se usan los de cada tipo
+  durationMin: number | null;
+  price: number | null; // CLP
+  variants: VariantItem[]; // en el orden en que se muestran
   appointmentCount: number;
 }
 

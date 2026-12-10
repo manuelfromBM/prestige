@@ -3,6 +3,7 @@
 // Ejecutar con: npm run db:seed  (borra y vuelve a crear los datos)
 
 import "dotenv/config";
+import { randomUUID } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { addDays, dateRange, shopNow, weekdayOf } from "../src/server/domain/clock";
@@ -51,9 +52,11 @@ const clients = Array.from({ length: 140 }, () => {
 });
 
 async function main() {
+  await prisma.appointmentItem.deleteMany();
   await prisma.appointment.deleteMany();
   await prisma.workingHours.deleteMany();
   await prisma.barber.deleteMany();
+  await prisma.serviceVariant.deleteMany();
   await prisma.service.deleteMany();
   await prisma.promotion.deleteMany();
   await prisma.product.deleteMany();
@@ -70,18 +73,41 @@ async function main() {
           description: s.description,
           imageUrl: s.imageUrl,
           tag: s.tag,
-          durationMin: s.durationMin,
-          price: s.price,
+          // Con tipos, el precio y la duración son los de cada tipo
+          durationMin: s.variants ? null : s.durationMin,
+          price: s.variants ? null : s.price,
           sortOrder: i,
+          variants: { create: (s.variants ?? []).map((v, sortOrder) => ({ ...v, sortOrder })) },
         },
+        include: { variants: true },
       }),
     ),
   );
-  const weightOf = new Map(services.map((s) => [s.name, s.weight]));
+  // ids explícitos: reinicia la secuencia para que /admin pueda crear servicios nuevos
+  await prisma.$executeRawUnsafe(`SELECT setval(pg_get_serial_sequence('"Service"', 'id'), (SELECT MAX(id) FROM "Service"))`);
+  await prisma.$executeRawUnsafe(`SELECT setval(pg_get_serial_sequence('"Barber"', 'id'), ${barbers.length})`);
+
+  // Opciones reservables: cada tipo, o el servicio mismo si no tiene tipos
+  const options = createdServices.flatMap((s) => {
+    const weight = services.find((c) => c.name === s.name)!.weight;
+    return s.variants.length
+      ? s.variants.map((v) => ({
+          service: s,
+          variantId: v.id as number | null,
+          name: `${s.name} · ${v.name}`,
+          durationMin: v.durationMin,
+          price: v.price,
+          weight: weight / s.variants.length,
+        }))
+      : [{ service: s, variantId: null, name: s.name, durationMin: s.durationMin!, price: s.price!, weight }];
+  });
+  // Complementos que a veces se suman a la cita (ej. Corte + Cejas)
+  const extras = options.filter((o) => ["Cejas", "Barbas"].includes(o.service.name));
 
   const today = shopNow();
   const days = dateRange(addDays(today.date, -200), 200 + BOOKING_WINDOW_DAYS);
   const appointments = [];
+  const items = [];
 
   for (const [i, b] of barbers.entries()) {
     const [start, end, breakStart, breakEnd] = b.hours;
@@ -111,24 +137,40 @@ async function main() {
         }
         const limit = (t < breakStart ? breakStart : end) - t;
         // Los servicios de su especialidad pesan el triple en la agenda de cada barbero
-        const fitting = createdServices.filter((s) => s.durationMin <= limit);
+        const fitting = options.filter((o) => o.durationMin <= limit);
         if (fitting.length === 0 || rand() >= occupancy) {
           t += SLOT_MINUTES;
           continue;
         }
-        const service = pickWeighted(
-          fitting,
-          (s) => (weightOf.get(s.name) ?? 1) * (b.specialties.includes(s.name) ? 3 : 1),
-        );
-        const blocks = Math.ceil(service.durationMin / SLOT_MINUTES);
+        const main = pickWeighted(fitting, (o) => o.weight * (b.specialties.includes(o.service.name) ? 3 : 1));
+        const chosen = [main];
+        // ~25% de las citas suman un complemento de otro servicio si alcanza el tiempo
+        const extra = pick(extras);
+        if (rand() < 0.25 && extra.service.id !== main.service.id && main.durationMin + extra.durationMin <= limit) {
+          chosen.push(extra);
+        }
+        const durationMin = chosen.reduce((sum, o) => sum + o.durationMin, 0);
+        const blocks = Math.ceil(durationMin / SLOT_MINUTES);
         const client = pick(clients);
+        const id = randomUUID();
+        items.push(
+          ...chosen.map((o, sortOrder) => ({
+            appointmentId: id,
+            serviceId: o.service.id,
+            variantId: o.variantId,
+            name: o.name,
+            durationMin: o.durationMin,
+            price: o.price,
+            sortOrder,
+          })),
+        );
         appointments.push({
+          id,
           barberId: barber.id,
-          serviceId: service.id,
           date,
           startMinute: t,
-          durationMin: service.durationMin,
-          price: service.price,
+          durationMin,
+          price: chosen.reduce((sum, o) => sum + o.price, 0),
           status: rand() < 0.07 ? "CANCELLED" : "CONFIRMED",
           clientName: client.name,
           clientPhone: client.phone,
@@ -141,6 +183,7 @@ async function main() {
   }
 
   await prisma.appointment.createMany({ data: appointments });
+  await prisma.appointmentItem.createMany({ data: items });
   console.log(
     `Seed listo: ${createdServices.length} servicios, ${barbers.length} barberos, ${promotions.length} promociones, ${products.length} productos, ${appointments.length} citas.`,
   );

@@ -3,8 +3,28 @@
 
 const h = (hours: number, minutes = 0) => hours * 60 + minutes;
 
-// `weight`: qué tan pedido es cada servicio en la simulación de citas
-export const services = [
+const img = (id: string) => `https://images.unsplash.com/photo-${id}?w=600&q=80`;
+
+interface SeedVariant {
+  name: string;
+  description: string;
+  images: string[];
+  durationMin: number;
+  price: number;
+}
+
+// `weight`: qué tan pedido es cada servicio en la simulación de citas.
+// Con `variants`, el cliente elige entre los tipos y el precio/duración propios se ignoran.
+export const services: {
+  name: string;
+  description: string;
+  imageUrl: string;
+  tag: string | null;
+  durationMin: number;
+  price: number;
+  weight: number;
+  variants?: SeedVariant[];
+}[] = [
   {
     name: "Degradado",
     description: "Transición perfecta de corto a largo con técnica de máquina experta.",
@@ -40,6 +60,36 @@ export const services = [
     durationMin: 45,
     price: 10000,
     weight: 20,
+    variants: [
+      {
+        name: "Clásico a tijera",
+        description: "Corte tradicional a tijera, largo parejo y terminación natural. Ideal para un look formal.",
+        images: [img("1599351431202-1e0f0137899a"), img("1503951914875-452162b0f3f1")],
+        durationMin: 45,
+        price: 10000,
+      },
+      {
+        name: "Taper fade",
+        description: "Degradado suave solo en patillas y nuca; arriba se mantiene el largo.",
+        images: [img("1621605815971-fbc98d665033"), img("1570654639102-bdd95efeca7a")],
+        durationMin: 45,
+        price: 12000,
+      },
+      {
+        name: "Crop texturizado",
+        description: "Flequillo corto y texturizado con lados degradados. Fácil de peinar.",
+        images: [img("1622286342621-4bd786c2447c")],
+        durationMin: 45,
+        price: 12000,
+      },
+      {
+        name: "Mullet moderno",
+        description: "Corto adelante y a los lados, largo atrás, con degradado y textura.",
+        images: [img("1618077360395-f3068be8e001")],
+        durationMin: 60,
+        price: 14000,
+      },
+    ],
   },
   {
     name: "Cejas",
@@ -58,6 +108,29 @@ export const services = [
     durationMin: 30,
     price: 8000,
     weight: 14,
+    variants: [
+      {
+        name: "Perfilado de barba",
+        description: "Definimos líneas de mejilla y cuello y emparejamos el largo. Para mantener tu barba ordenada.",
+        images: [img("1621605815971-fbc98d665033")],
+        durationMin: 30,
+        price: 6000,
+      },
+      {
+        name: "Barba completa",
+        description: "Rebaje, modelado según tu rostro, toalla caliente y aceite hidratante.",
+        images: [img("1570654639102-bdd95efeca7a"), img("1503951914875-452162b0f3f1")],
+        durationMin: 30,
+        price: 8000,
+      },
+      {
+        name: "Afeitado clásico",
+        description: "Afeitado completo a navaja con toalla caliente y bálsamo post-afeitado.",
+        images: [img("1599351431202-1e0f0137899a")],
+        durationMin: 30,
+        price: 9000,
+      },
+    ],
   },
   {
     name: "Asesoría de Imagen",

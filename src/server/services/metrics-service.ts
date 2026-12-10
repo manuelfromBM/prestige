@@ -106,19 +106,23 @@ export function createMetricsService({ catalog, appointments, now = () => new Da
         return { date, completed: list.length, revenue: list.reduce((s, a) => s + a.price, 0) };
       });
 
+      // Una cita con varios servicios suma en cada uno (con el precio de su ítem)
       const byService = new Map<number, { count: number; revenue: number }>();
       for (const a of doneCurrent) {
-        const entry = byService.get(a.serviceId) ?? { count: 0, revenue: 0 };
-        entry.count++;
-        entry.revenue += a.price;
-        byService.set(a.serviceId, entry);
+        for (const item of a.items) {
+          const entry = byService.get(item.serviceId) ?? { count: 0, revenue: 0 };
+          entry.count++;
+          entry.revenue += item.price;
+          byService.set(item.serviceId, entry);
+        }
       }
 
       const barberMetrics = barbers.map((b): BarberMetrics => {
         const list = all.filter((a) => a.barberId === b.id && inRange(a, from, today.date));
         const counts = new Map<number, number>();
         for (const a of list) {
-          if (a.status === "CONFIRMED" && isDone(a)) counts.set(a.serviceId, (counts.get(a.serviceId) ?? 0) + 1);
+          if (a.status !== "CONFIRMED" || !isDone(a)) continue;
+          for (const item of a.items) counts.set(item.serviceId, (counts.get(item.serviceId) ?? 0) + 1);
         }
         const top = [...counts.entries()].sort((x, y) => y[1] - x[1])[0];
         return {
@@ -152,7 +156,7 @@ export function createMetricsService({ catalog, appointments, now = () => new Da
           startMinute: a.startMinute,
           clientName: a.clientName,
           barberName: barberName.get(a.barberId) ?? "—",
-          serviceName: serviceName.get(a.serviceId) ?? "—",
+          serviceName: a.items.map((i) => i.name).join(" + ") || "—",
         })),
       };
     },

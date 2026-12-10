@@ -1,9 +1,11 @@
 import type {
   Appointment as AppointmentRow,
+  AppointmentItem as AppointmentItemRow,
   Barber as BarberRow,
   Prisma,
   PrismaClient,
   Service as ServiceRow,
+  ServiceVariant as VariantRow,
   WorkingHours as WorkingHoursRow,
 } from "@/src/generated/prisma/client";
 import type {
@@ -13,12 +15,15 @@ import type {
   ContentItems,
   ContentKind,
   ServiceItem,
+  VariantItem,
 } from "../domain/content";
 import { DomainError } from "../domain/errors";
 import type { Appointment, AppointmentStatus, Barber, NewAppointment, Service } from "../domain/types";
 import type { AppointmentFilter, AppointmentRepository, CatalogRepository, ContentRepository } from "./types";
 
 type Db = PrismaClient | Prisma.TransactionClient;
+
+const ORDER = [{ sortOrder: "asc" as const }, { id: "asc" as const }];
 
 // Error de serialización de Postgres (40001), venga del cliente (P2034) o del driver adapter
 const isWriteConflict = (err: unknown) => {
@@ -47,9 +52,24 @@ const toBarber = (row: BarberRow & { schedule: WorkingHoursRow[] }): Barber => (
 
 type Counted = { _count: { appointments: number } };
 
-const toServiceItem = ({ _count, ...row }: ServiceRow & Counted): ServiceItem => ({
+const toVariantItem = (v: VariantRow): VariantItem => ({
+  id: v.id,
+  name: v.name,
+  description: v.description,
+  images: v.images,
+  durationMin: v.durationMin,
+  price: v.price,
+  active: v.active,
+});
+
+const toServiceItem = ({
+  _count,
+  variants,
+  ...row
+}: ServiceRow & { _count: { items: number }; variants: VariantRow[] }): ServiceItem => ({
   ...row,
-  appointmentCount: _count.appointments,
+  variants: variants.map(toVariantItem),
+  appointmentCount: _count.items,
 });
 
 const toBarberItem = (row: BarberRow & Counted & { schedule: WorkingHoursRow[] }): BarberItem => ({
@@ -65,10 +85,16 @@ const toBarberItem = (row: BarberRow & Counted & { schedule: WorkingHoursRow[] }
   appointmentCount: row._count.appointments,
 });
 
-const toAppointment = (row: AppointmentRow): Appointment => ({
+const toAppointment = (row: AppointmentRow & { items: AppointmentItemRow[] }): Appointment => ({
   id: row.id,
   barberId: row.barberId,
-  serviceId: row.serviceId,
+  items: row.items.map((i) => ({
+    serviceId: i.serviceId,
+    variantId: i.variantId,
+    name: i.name,
+    durationMin: i.durationMin,
+    price: i.price,
+  })),
   date: row.date,
   startMinute: row.startMinute,
   durationMin: row.durationMin,
@@ -94,25 +120,38 @@ export class PrismaCatalogRepository implements CatalogRepository {
   }
 
   async listServices({ includeHidden = false } = {}): Promise<Service[]> {
-    return this.db.service.findMany({
-      where: includeHidden ? undefined : { active: true },
-      select: { id: true, name: true, durationMin: true, price: true },
-      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    const visible = includeHidden ? undefined : { active: true };
+    const rows = await this.db.service.findMany({
+      where: visible,
+      include: { variants: { where: visible, orderBy: ORDER } },
+      orderBy: ORDER,
     });
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      imageUrl: row.imageUrl,
+      durationMin: row.durationMin,
+      price: row.price,
+      variants: row.variants.map((v) => ({
+        id: v.id,
+        serviceId: v.serviceId,
+        name: v.name,
+        description: v.description,
+        images: v.images,
+        durationMin: v.durationMin,
+        price: v.price,
+      })),
+    }));
   }
 
   async findBarber(id: number) {
     const row = await this.db.barber.findFirst({ where: { id, active: true }, include: { schedule: true } });
     return row ? toBarber(row) : null;
   }
-
-  async findService(id: number): Promise<Service | null> {
-    return this.db.service.findFirst({
-      where: { id, active: true },
-      select: { id: true, name: true, durationMin: true, price: true },
-    });
-  }
 }
+
+const ITEMS = { items: { orderBy: [{ sortOrder: "asc" as const }, { id: "asc" as const }] } };
 
 export class PrismaAppointmentRepository implements AppointmentRepository {
   constructor(
@@ -123,24 +162,30 @@ export class PrismaAppointmentRepository implements AppointmentRepository {
   async list({ from, to, barberId, status }: AppointmentFilter) {
     const rows = await this.db.appointment.findMany({
       where: { date: { gte: from, lte: to }, barberId, status },
+      include: ITEMS,
       orderBy: [{ date: "asc" }, { startMinute: "asc" }],
     });
     return rows.map(toAppointment);
   }
 
   async findById(id: string) {
-    const row = await this.db.appointment.findUnique({ where: { id } });
+    const row = await this.db.appointment.findUnique({ where: { id }, include: ITEMS });
     return row ? toAppointment(row) : null;
   }
 
-  async create(data: NewAppointment) {
-    return toAppointment(await this.db.appointment.create({ data }));
+  async create({ items, ...data }: NewAppointment) {
+    const row = await this.db.appointment.create({
+      data: { ...data, items: { create: items.map((item, sortOrder) => ({ ...item, sortOrder })) } },
+      include: ITEMS,
+    });
+    return toAppointment(row);
   }
 
   async updateStatus(id: string, status: AppointmentStatus) {
     const row = await this.db.appointment.update({
       where: { id },
       data: { status, cancelledAt: status === "CANCELLED" ? new Date() : null },
+      include: ITEMS,
     });
     return toAppointment(row);
   }
@@ -168,15 +213,15 @@ export class PrismaAppointmentRepository implements AppointmentRepository {
   }
 }
 
-const ORDER = [{ sortOrder: "asc" as const }, { id: "asc" as const }];
 const COUNT = { _count: { select: { appointments: true } } };
+const SERVICE_INCLUDE = { _count: { select: { items: true } }, variants: { orderBy: ORDER } };
 
 export class PrismaContentRepository implements ContentRepository {
   constructor(private readonly db: PrismaClient) {}
 
   async listAll(): Promise<AllContent> {
     const [services, barbers, promotions, products] = await Promise.all([
-      this.db.service.findMany({ orderBy: ORDER, include: COUNT }),
+      this.db.service.findMany({ orderBy: ORDER, include: SERVICE_INCLUDE }),
       this.db.barber.findMany({ orderBy: ORDER, include: { ...COUNT, schedule: true } }),
       this.db.promotion.findMany({ orderBy: ORDER }),
       this.db.product.findMany({ orderBy: ORDER }),
@@ -187,7 +232,7 @@ export class PrismaContentRepository implements ContentRepository {
   async find<K extends ContentKind>(kind: K, id: number): Promise<ContentItems[K] | null> {
     switch (kind) {
       case "services": {
-        const row = await this.db.service.findUnique({ where: { id }, include: COUNT });
+        const row = await this.db.service.findUnique({ where: { id }, include: SERVICE_INCLUDE });
         return (row && toServiceItem(row)) as ContentItems[K] | null;
       }
       case "barbers": {
@@ -237,11 +282,38 @@ export class PrismaContentRepository implements ContentRepository {
     try {
       switch (kind) {
         case "services": {
-          const data = { ...(input as ContentInput<"services">), sortOrder };
-          const row = id === null
-            ? await this.db.service.create({ data })
-            : await this.db.service.update({ where: { id }, data });
-          return row.id;
+          const { variants, ...rest } = input as ContentInput<"services">;
+          const data = { ...rest, sortOrder };
+          const variantData = (v: VariantItem, order: number) => ({
+            name: v.name,
+            description: v.description,
+            images: v.images,
+            durationMin: v.durationMin,
+            price: v.price,
+            active: v.active,
+            sortOrder: order,
+          });
+          // Servicio y tipos en la misma transacción: los tipos que ya no vienen se borran
+          // (el historial conserva nombre y precio en cada ítem de cita)
+          return this.db.$transaction(async (tx) => {
+            const row = id === null
+              ? await tx.service.create({ data })
+              : await tx.service.update({ where: { id }, data });
+            const keep = variants.flatMap((v) => (v.id === null ? [] : [v.id]));
+            await tx.serviceVariant.deleteMany({ where: { serviceId: row.id, id: { notIn: keep } } });
+            for (const [order, v] of variants.entries()) {
+              if (v.id === null) {
+                await tx.serviceVariant.create({ data: { ...variantData(v, order), serviceId: row.id } });
+              } else {
+                const { count } = await tx.serviceVariant.updateMany({
+                  where: { id: v.id, serviceId: row.id },
+                  data: variantData(v, order),
+                });
+                if (count === 0) throw new DomainError("NOT_FOUND", `El tipo “${v.name}” ya no existe. Recarga la página.`);
+              }
+            }
+            return row.id;
+          }, { maxWait: 10_000, timeout: 15_000 });
         }
         case "barbers": {
           const { schedule, ...rest } = input as ContentInput<"barbers">;

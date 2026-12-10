@@ -334,3 +334,13 @@
     padding: 0.65rem 1.25rem;
   }
 }
+.cardPrice {
+  margin: 0 0 1rem;
+  font-size: 0.85rem;
+  color: var(--clr-slate);
+}
+
+.cardPrice strong {
+  color: var(--clr-white);
+  font-weight: 700;
+}

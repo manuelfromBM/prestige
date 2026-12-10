@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import styles from "./Location.module.css";
 
 const schedule = [
@@ -117,10 +118,10 @@ export default function Location() {
           </div>
 
           {/* CTA reserva */}
-          <a href={WHATSAPP} target="_blank" rel="noopener noreferrer" className={styles.reserveBtn}>
-            Reservar por WhatsApp
+          <Link href="/agendar" className={styles.reserveBtn}>
+            Reservar hora
             <span className={styles.reserveArrow}>→</span>
-          </a>
+          </Link>
 
         </div>
       </div>

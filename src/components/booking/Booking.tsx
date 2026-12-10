@@ -6,7 +6,8 @@ import Link from "next/link";
 import styles from "./Booking.module.css";
 import logo from "@/public/logo-prestige-barber-emblem.jpg";
 import { ApiError, api } from "@/src/lib/api-client";
-import type { EmailStatus } from "@/src/server/domain/types";
+import { MAX_ITEMS } from "@/src/server/domain/selection";
+import type { EmailStatus, Selection } from "@/src/server/domain/types";
 import type { Availability } from "@/src/server/services/booking-service";
 import type { Catalog } from "@/src/server/services/catalog-service";
 import { isUnoptimized } from "@/src/lib/images";
@@ -14,13 +15,25 @@ import { isUnoptimized } from "@/src/lib/images";
 const WHATSAPP = "https://wa.me/56994872535?text=";
 const STORAGE_KEY = "prestige-mis-reservas";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const STEPS = ["Servicio", "Barbero", "Fecha y hora", "Tus datos"];
+const STEPS = ["Servicios", "Barbero", "Fecha y hora", "Tus datos"];
 const ANY_BARBER = 0;
 
 const price = new Intl.NumberFormat("es-CL", { style: "currency", currency: "CLP" });
 const weekdayShort = new Intl.DateTimeFormat("es-CL", { weekday: "short", timeZone: "UTC" });
 const monthShort = new Intl.DateTimeFormat("es-CL", { month: "short", timeZone: "UTC" });
 const longDate = new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+
+type CatalogService = Catalog["services"][number];
+type CatalogVariant = CatalogService["variants"][number];
+
+// Lo elegido con sus datos para mostrar (nombre, precio, duración)
+interface Chosen extends Selection {
+  name: string;
+  price: number;
+  durationMin: number;
+}
+
+const sameSelection = (a: Selection, b: Selection) => a.serviceId === b.serviceId && a.variantId === b.variantId;
 
 interface Slot {
   start: number;
@@ -102,18 +115,23 @@ const fullDate = (date: string) => capitalize(longDate.format(toDate(date)));
 
 type AvailabilityState =
   | { status: "idle" }
-  | { status: "loading"; serviceId: number }
-  | { status: "error"; serviceId: number; message: string }
-  | { status: "ready"; serviceId: number; data: Availability };
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; data: Availability };
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export default function Booking({ catalog, initialServiceId }: { catalog: Catalog; initialServiceId?: number }) {
   const { barbers, services } = catalog;
   const barberById = (id: number) => barbers.find((b) => b.id === id);
   const now = useSyncExternalStore(subscribeClock, getClock, getServerClock);
+  // Desde el inicio (?servicio=): un servicio sin tipos queda marcado; con tipos, solo se destaca
   const initialService = services.find((s) => s.id === initialServiceId);
 
-  const [step, setStep] = useState(initialService ? 1 : 0);
-  const [serviceId, setServiceId] = useState<number | null>(initialService?.id ?? null);
+  const [step, setStep] = useState(0);
+  const [selection, setSelection] = useState<Chosen[]>(() =>
+    initialService && initialService.variants.length === 0 ? [chosenFrom(initialService)] : [],
+  );
   const [barberId, setBarberId] = useState<number | null>(null);
   const [dayKey, setDayKey] = useState<string | null>(null);
   const [slot, setSlot] = useState<Slot | null>(null);
@@ -124,22 +142,21 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<SavedReservation[]>(loadSaved);
   const [confirmed, setConfirmed] = useState<{ reservation: SavedReservation; email: string; emailStatus: EmailStatus } | null>(null);
-  const [availability, setAvailability] = useState<AvailabilityState>(
-    initialService ? { status: "loading", serviceId: initialService.id } : { status: "idle" },
-  );
+  const [availability, setAvailability] = useState<AvailabilityState>({ status: "idle" });
+  const [gallery, setGallery] = useState<{ title: string; images: string[]; index: number } | null>(null);
   const latestRequest = useRef(0);
 
-  const service = services.find((s) => s.id === serviceId);
+  const totalPrice = selection.reduce((sum, c) => sum + c.price, 0);
+  const totalMinutes = selection.reduce((sum, c) => sum + c.durationMin, 0);
 
   // Pide la disponibilidad al servidor; ignora respuestas que llegan tarde
-  const fetchAvailability = (id: number) => {
+  const fetchAvailability = (items: Selection[]) => {
     const request = ++latestRequest.current;
     return api
-      .getAvailability(id)
-      .then((data) => ({ status: "ready" as const, serviceId: id, data }))
+      .getAvailability(items)
+      .then((data) => ({ status: "ready" as const, data }))
       .catch((err: unknown) => ({
         status: "error" as const,
-        serviceId: id,
         message: err instanceof ApiError ? err.message : "No pudimos cargar la agenda.",
       }))
       .then((state) => {
@@ -148,7 +165,8 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
   };
 
   useEffect(() => {
-    if (initialService) fetchAvailability(initialService.id);
+    // Lleva la vista al servicio que eligió en el inicio
+    if (initialService) document.getElementById(`servicio-${initialService.id}`)?.scrollIntoView({ block: "center" });
     // Solo al montar: el servicio inicial viene de la URL
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -203,13 +221,25 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
     setStep(target);
   };
 
-  const chooseService = (id: number) => {
-    setServiceId(id);
+  const toggle = (item: Chosen) => {
+    setError(null);
+    if (selection.some((c) => sameSelection(c, item))) {
+      setSelection(selection.filter((c) => !sameSelection(c, item)));
+    } else if (selection.length >= MAX_ITEMS) {
+      setError(`Puedes elegir hasta ${MAX_ITEMS} servicios por reserva.`);
+    } else {
+      setSelection([...selection, item]);
+    }
+  };
+
+  // Con la selección lista, busca las horas donde cabe la duración total
+  const continueWithSelection = () => {
+    if (selection.length === 0) return setError("Elige al menos un servicio.");
     setBarberId(null);
     setDayKey(null);
     setSlot(null);
-    setAvailability({ status: "loading", serviceId: id });
-    fetchAvailability(id);
+    setAvailability({ status: "loading" });
+    fetchAvailability(selection);
     goTo(1);
   };
 
@@ -233,7 +263,7 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
 
   const confirm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!service || !slot || !activeDay || barberId === null) return;
+    if (selection.length === 0 || !slot || !activeDay || barberId === null) return;
 
     if (name.trim().length < 2) return setError("Ingresa tu nombre.");
     if (phone.replace(/\D/g, "").length < 8) return setError("Ingresa un teléfono válido.");
@@ -243,7 +273,7 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
     setError(null);
     try {
       const { appointment, emailStatus } = await api.createAppointment({
-        serviceId: service.id,
+        items: selection.map(({ serviceId, variantId }) => ({ serviceId, variantId })),
         barberId: barberId === ANY_BARBER ? null : barberId,
         date: activeDay.date,
         startMinute: slot.start,
@@ -255,18 +285,18 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
         id: appointment.id,
         date: appointment.date,
         startMinute: appointment.startMinute,
-        serviceName: service.name,
+        serviceName: appointment.items.map((i) => i.name).join(" + "),
         barberName: barberById(appointment.barberId)?.name ?? "",
       };
       updateSaved([...saved, reservation]);
       setConfirmed({ reservation, email: appointment.clientEmail, emailStatus });
-      fetchAvailability(service.id);
+      fetchAvailability(selection);
       goTo(4);
     } catch (err) {
       if (err instanceof ApiError && err.code === "CONFLICT") {
         // La hora se ocupó mientras completaba sus datos: volver a elegir con la agenda actualizada
         setSlot(null);
-        await fetchAvailability(service.id);
+        await fetchAvailability(selection);
         setStep(2);
       }
       setError(err instanceof ApiError ? err.message : "No pudimos confirmar la reserva. Intenta de nuevo.");
@@ -276,7 +306,7 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
   };
 
   const restart = () => {
-    setServiceId(null);
+    setSelection([]);
     setBarberId(null);
     setDayKey(null);
     setSlot(null);
@@ -315,7 +345,9 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
           <span className={styles.eyebrow}>Reserva online</span>
           <h1 className={styles.title}>Agenda tu hora</h1>
           <div className={styles.divider} />
-          <p className={styles.subtitle}>Solo te mostramos las horas disponibles. Elige y listo.</p>
+          <p className={styles.subtitle}>
+            Elige uno o varios servicios y te mostramos solo las horas donde alcanza el tiempo.
+          </p>
         </div>
 
         {step < 4 && (
@@ -341,21 +373,41 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
             {step === 0 ? (
               <>
                 <h2 className={styles.panelTitle}>¿Qué te vas a hacer?</h2>
-                <div className={styles.serviceGrid}>
-                  {services.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      className={`${styles.option} ${s.id === serviceId ? styles.optionSelected : ""}`}
-                      onClick={() => chooseService(s.id)}
-                    >
-                      <span className={styles.optionName}>{s.name}</span>
-                      <span className={styles.optionMeta}>
-                        {s.durationMin} min · {price.format(s.price)}
-                      </span>
-                    </button>
+                <p className={styles.panelHint}>Puedes marcar varios: por ejemplo corte, barba y cejas.</p>
+                <div className={styles.serviceList}>
+                  {groupServices(services).map((group) => (
+                    <ServiceBlock
+                      key={group.map((s) => s.id).join("-")}
+                      services={group}
+                      highlightedId={initialService?.id}
+                      isSelected={(sel) => selection.some((c) => sameSelection(c, sel))}
+                      onToggle={toggle}
+                      onOpenGallery={(title, images) => setGallery({ title, images, index: 0 })}
+                    />
                   ))}
                 </div>
+
+                <div className={styles.selectionBar}>
+                  <span className={styles.selectionInfo}>
+                    {selection.length === 0 ? (
+                      "Ningún servicio elegido"
+                    ) : (
+                      <>
+                        <strong>{plural(selection.length, "servicio", "servicios")}</strong> · {totalMinutes} min ·{" "}
+                        {price.format(totalPrice)}
+                      </>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.primary}
+                    onClick={continueWithSelection}
+                    disabled={selection.length === 0}
+                  >
+                    Continuar
+                  </button>
+                </div>
+                {error && <p className={styles.error}>{error}</p>}
 
                 {upcoming.length > 0 && (
                   <div className={styles.upcoming}>
@@ -375,7 +427,6 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
                     ))}
                   </div>
                 )}
-                {error && <p className={styles.error}>{error}</p>}
               </>
             ) : availability.status === "loading" || availability.status === "idle" ? (
               <p className={styles.loading}>Buscando horas disponibles…</p>
@@ -385,7 +436,7 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
                 <button
                   type="button"
                   className={styles.secondary}
-                  onClick={() => service && chooseService(service.id)}
+                  onClick={continueWithSelection}
                 >
                   Reintentar
                 </button>
@@ -395,7 +446,8 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
                 <h2 className={styles.panelTitle}>Elige a tu barbero</h2>
                 {availableBarbers.length === 0 ? (
                   <p className={styles.empty}>
-                    No quedan horas para este servicio en los próximos días. Prueba con otro servicio.
+                    No quedan horas con {totalMinutes} min libres seguidos en los próximos días. Prueba quitando
+                    algún servicio o agéndalos en dos visitas.
                   </p>
                 ) : (
                   <div className={styles.barberGrid}>
@@ -424,8 +476,8 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
                 {hiddenBarbers > 0 && availableBarbers.length > 0 && (
                   <p className={styles.note}>
                     {hiddenBarbers === 1
-                      ? "1 barbero no tiene horas libres para este servicio."
-                      : `${hiddenBarbers} barberos no tienen horas libres para este servicio.`}
+                      ? "1 barbero no tiene horas libres para lo que elegiste."
+                      : `${hiddenBarbers} barberos no tienen horas libres para lo que elegiste.`}
                   </p>
                 )}
               </>
@@ -538,20 +590,41 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
           {step < 4 && (
             <aside className={styles.summary}>
               <h2 className={styles.summaryTitle}>Tu reserva</h2>
+              {selection.length > 0 ? (
+                <ul className={styles.summaryItems}>
+                  {selection.map((c) => (
+                    <li key={`${c.serviceId}:${c.variantId}`}>
+                      <span>{c.name}</span>
+                      <span className={styles.summaryItemPrice}>{price.format(c.price)}</span>
+                      {step === 0 && (
+                        <button
+                          type="button"
+                          className={styles.summaryRemove}
+                          onClick={() => toggle(c)}
+                          aria-label={`Quitar ${c.name}`}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className={styles.summaryEmptyText}>Elige uno o más servicios.</p>
+              )}
               <dl className={styles.summaryList}>
-                <SummaryRow label="Servicio" value={service?.name} />
                 <SummaryRow
                   label="Barbero"
                   value={summaryBarber?.name ?? (barberId === ANY_BARBER ? "Cualquiera" : undefined)}
                 />
                 <SummaryRow label="Fecha" value={slot && activeDay ? fullDate(activeDay.date) : undefined} />
                 <SummaryRow label="Hora" value={slot ? formatTime(slot.start) : undefined} />
-                <SummaryRow label="Duración" value={service ? `${service.durationMin} min` : undefined} />
+                <SummaryRow label="Duración" value={selection.length ? `${totalMinutes} min` : undefined} />
               </dl>
-              {service && (
+              {selection.length > 0 && (
                 <div className={styles.total}>
                   <span>Total</span>
-                  <strong>{price.format(service.price)}</strong>
+                  <strong>{price.format(totalPrice)}</strong>
                 </div>
               )}
               <p className={styles.summaryNote}>Pagas en el local, al terminar tu servicio.</p>
@@ -559,7 +632,197 @@ export default function Booking({ catalog, initialServiceId }: { catalog: Catalo
           )}
         </div>
       </main>
+
+      <Gallery gallery={gallery} onChange={setGallery} />
     </div>
+  );
+}
+
+function chosenFrom(service: CatalogService, variant?: CatalogVariant): Chosen {
+  return variant
+    ? {
+        serviceId: service.id,
+        variantId: variant.id,
+        name: `${service.name} · ${variant.name}`,
+        price: variant.price,
+        durationMin: variant.durationMin,
+      }
+    : { serviceId: service.id, variantId: null, name: service.name, price: service.price!, durationMin: service.durationMin! };
+}
+
+// Los servicios con tipos van en su propio bloque; los simples seguidos comparten una grilla
+function groupServices(services: CatalogService[]) {
+  const groups: CatalogService[][] = [];
+  for (const s of services) {
+    const last = groups[groups.length - 1];
+    if (s.variants.length === 0 && last && last[0].variants.length === 0) last.push(s);
+    else groups.push([s]);
+  }
+  return groups;
+}
+
+// Un servicio con sus tipos, o un grupo de servicios sin tipos, para marcar
+function ServiceBlock({
+  services,
+  highlightedId,
+  isSelected,
+  onToggle,
+  onOpenGallery,
+}: {
+  services: CatalogService[];
+  highlightedId?: number;
+  isSelected: (s: Selection) => boolean;
+  onToggle: (c: Chosen) => void;
+  onOpenGallery: (title: string, images: string[]) => void;
+}) {
+  const service = services[0];
+  const withVariants = service.variants.length > 0;
+  const options = withVariants
+    ? service.variants.map((v) => ({
+        chosen: chosenFrom(service, v),
+        title: v.name,
+        description: v.description,
+        images: v.images,
+      }))
+    : services.map((s) => ({
+        chosen: chosenFrom(s),
+        title: s.name,
+        description: s.description,
+        images: s.imageUrl ? [s.imageUrl] : [],
+      }));
+  const count = options.filter((o) => isSelected(o.chosen)).length;
+
+  return (
+    <section
+      id={withVariants ? `servicio-${service.id}` : undefined}
+      className={`${styles.serviceBlock} ${withVariants && highlightedId === service.id ? styles.serviceBlockHighlight : ""}`}
+    >
+      {withVariants && (
+        <header className={styles.serviceHeader}>
+          <div>
+            <h3 className={styles.serviceTitle}>
+              {service.name}
+              {count > 0 && <span className={styles.serviceCount}>{count}</span>}
+            </h3>
+            {service.description && <p className={styles.serviceDescription}>{service.description}</p>}
+          </div>
+        </header>
+      )}
+      <div className={styles.serviceGrid}>
+        {options.map((o) => {
+          const selected = isSelected(o.chosen);
+          return (
+            <div
+              key={`${o.chosen.serviceId}:${o.chosen.variantId}`}
+              id={withVariants ? undefined : `servicio-${o.chosen.serviceId}`}
+              className={`${styles.variant} ${selected ? styles.optionSelected : ""}`}
+            >
+              {o.images.length > 0 && (
+                <button
+                  type="button"
+                  className={styles.variantMedia}
+                  onClick={() => onOpenGallery(o.chosen.name, o.images)}
+                  aria-label={`Ver fotos de ${o.chosen.name}`}
+                >
+                  <Image
+                    src={o.images[0]}
+                    alt=""
+                    fill
+                    sizes="(max-width: 600px) 100vw, 240px"
+                    className={styles.variantImg}
+                    unoptimized={isUnoptimized(o.images[0])}
+                  />
+                  {o.images.length > 1 && <span className={styles.variantPhotos}>{o.images.length} fotos</span>}
+                </button>
+              )}
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={selected}
+                className={styles.variantBody}
+                onClick={() => onToggle(o.chosen)}
+              >
+                <span className={styles.variantTop}>
+                  <span className={styles.optionName}>{o.title}</span>
+                  <span className={styles.check} aria-hidden="true">{selected ? "✓" : "+"}</span>
+                </span>
+                {o.description && <span className={styles.variantDescription}>{o.description}</span>}
+                <span className={styles.optionMeta}>
+                  {o.chosen.durationMin} min · {price.format(o.chosen.price)}
+                </span>
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+// Visor de fotos de referencia
+function Gallery({
+  gallery,
+  onChange,
+}: {
+  gallery: { title: string; images: string[]; index: number } | null;
+  onChange: (g: { title: string; images: string[]; index: number } | null) => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (gallery && !ref.current?.open) ref.current?.showModal();
+    if (!gallery) ref.current?.close();
+  }, [gallery]);
+
+  const go = (delta: number) =>
+    gallery && onChange({ ...gallery, index: (gallery.index + delta + gallery.images.length) % gallery.images.length });
+
+  return (
+    <dialog
+      ref={ref}
+      className={styles.gallery}
+      onClose={() => onChange(null)}
+      onClick={(e) => e.target === e.currentTarget && onChange(null)}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowRight") go(1);
+        if (e.key === "ArrowLeft") go(-1);
+      }}
+    >
+      {gallery && (
+        <div className={styles.galleryInner}>
+          <header className={styles.galleryHeader}>
+            <h2 className={styles.galleryTitle}>{gallery.title}</h2>
+            <button type="button" className={styles.galleryClose} onClick={() => onChange(null)} aria-label="Cerrar">
+              ×
+            </button>
+          </header>
+          <div className={styles.galleryStage}>
+            <Image
+              src={gallery.images[gallery.index]}
+              alt={`${gallery.title} — foto ${gallery.index + 1}`}
+              fill
+              sizes="(max-width: 700px) 100vw, 640px"
+              className={styles.galleryImg}
+              unoptimized={isUnoptimized(gallery.images[gallery.index])}
+            />
+            {gallery.images.length > 1 && (
+              <>
+                <button type="button" className={`${styles.galleryNav} ${styles.galleryPrev}`} onClick={() => go(-1)} aria-label="Foto anterior">
+                  ‹
+                </button>
+                <button type="button" className={`${styles.galleryNav} ${styles.galleryNext}`} onClick={() => go(1)} aria-label="Foto siguiente">
+                  ›
+                </button>
+              </>
+            )}
+          </div>
+          {gallery.images.length > 1 && (
+            <p className={styles.galleryCount}>
+              {gallery.index + 1} / {gallery.images.length}
+            </p>
+          )}
+        </div>
+      )}
+    </dialog>
   );
 }
 

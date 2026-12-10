@@ -1,7 +1,8 @@
 // Cliente HTTP del frontend. La UI solo habla con la API a través de este módulo:
 // para usar un backend externo basta con definir NEXT_PUBLIC_API_URL.
 import type { AllContent, ContentInput, ContentItems, ContentKind } from "@/src/server/domain/content";
-import type { Appointment, EmailStatus } from "@/src/server/domain/types";
+import { encodeSelection } from "@/src/server/domain/selection";
+import type { Appointment, EmailStatus, Selection } from "@/src/server/domain/types";
 import type { Availability, CreateAppointmentInput } from "@/src/server/services/booking-service";
 import type { UploadSignature } from "@/src/server/cloudinary";
 
@@ -35,8 +36,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  getAvailability: (serviceId: number) =>
-    request<Availability>(`/api/availability?serviceId=${serviceId}`, { cache: "no-store" }),
+  getAvailability: (items: Selection[]) =>
+    request<Availability>(`/api/availability?items=${encodeSelection(items)}`, { cache: "no-store" }),
 
   createAppointment: (input: CreateAppointmentInput) =>
     request<{ appointment: Appointment; emailStatus: EmailStatus }>("/api/appointments", {

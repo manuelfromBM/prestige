@@ -1,10 +1,8 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import styles from "./FinalCta.module.css";
-
-const WHATSAPP = "https://wa.me/56994872535?text=" +
-  encodeURIComponent("¡Hola! Quiero reservar mi hora.");
 
 export default function FinalCta() {
   return (
@@ -24,13 +22,13 @@ export default function FinalCta() {
         <span className={styles.eyebrow}>Tu turno</span>
         <h2 className={styles.title}>¿Listo para renovar tu estilo?</h2>
         <p className={styles.subtitle}>
-          Reserva en segundos por WhatsApp y vive la experiencia completa. Tu
+          Reserva en segundos online y vive la experiencia completa. Tu
           próxima mejor versión te está esperando.
         </p>
-        <a href={WHATSAPP} target="_blank" rel="noopener noreferrer" className={styles.cta}>
+        <Link href="/agendar" className={styles.cta}>
           Reservar ahora
           <span className={styles.ctaArrow}>→</span>
-        </a>
+        </Link>
       </div>
     </section>
   );

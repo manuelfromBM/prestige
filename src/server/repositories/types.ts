@@ -9,7 +9,6 @@ export interface CatalogRepository {
   listBarbers(opts?: { includeHidden?: boolean }): Promise<Barber[]>;
   listServices(opts?: { includeHidden?: boolean }): Promise<Service[]>;
   findBarber(id: number): Promise<Barber | null>;
-  findService(id: number): Promise<Service | null>;
 }
 
 // Contenido administrable (/admin). Las listas incluyen los elementos ocultos.

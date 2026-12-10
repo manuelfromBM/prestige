@@ -7,6 +7,8 @@ import { isUnoptimized } from "@/src/lib/images";
 import type { SiteContent } from "@/src/server/services/content-service";
 import styles from "./Services.module.css";
 
+const clp = new Intl.NumberFormat("es-CL", { style: "currency", currency: "CLP", maximumFractionDigits: 0 });
+
 export default function Services({ services }: { services: SiteContent["services"] }) {
   if (services.length === 0) return null;
 
@@ -48,7 +50,14 @@ export default function Services({ services }: { services: SiteContent["services
             <div className={styles.content}>
               <h3 className={styles.cardTitle}>{service.name}</h3>
               <p className={styles.cardDescription}>{service.description}</p>
-              <Link href={`/agendar?servicio=${service.id}`} className={styles.cta}>
+              {service.fromPrice !== null && (
+                <p className={styles.cardPrice}>
+                  {service.typeCount > 1 ? "Desde " : ""}
+                  <strong>{clp.format(service.fromPrice)}</strong>
+                  {service.typeCount > 1 && <span> · {service.typeCount} estilos</span>}
+                </p>
+              )}
+              <Link href="/agendar" className={styles.cta}>
                 Reservar
                 <span className={styles.ctaArrow}>→</span>
               </Link>

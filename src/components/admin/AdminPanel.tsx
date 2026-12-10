@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import styles from "./Admin.module.css";
 import ScheduleEditor, { draftToSchedule, scheduleToDraft, type DayDraft } from "./ScheduleEditor";
+import VariantsEditor, { draftToVariants, variantsToDraft, type VariantDraft } from "./VariantsEditor";
 import logo from "@/public/logo-prestige-barber-emblem.jpg";
 import { ApiError, api } from "@/src/lib/api-client";
 import { isUnoptimized } from "@/src/lib/images";
@@ -16,7 +17,7 @@ const clp = new Intl.NumberFormat("es-CL", { style: "currency", currency: "CLP",
 const SHORT_DAYS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 
 type Item = ContentItems[ContentKind];
-type Draft = Record<string, string | boolean | DayDraft[]>;
+type Draft = Record<string, string | boolean | DayDraft[] | VariantDraft[]>;
 
 interface Field {
   key: string;
@@ -41,6 +42,7 @@ interface KindConfig<K extends ContentKind> {
   intro: string;
   fields: Field[];
   schedule?: boolean;
+  variants?: boolean;
   summary: (item: ContentItems[K]) => Summary;
 }
 
@@ -50,22 +52,40 @@ const CONFIG: { [K in ContentKind]: KindConfig<K> } = {
   services: {
     tab: "Servicios",
     singular: "servicio",
-    intro: "Precios, duración y textos de cada servicio. Se usan en el inicio y en la agenda online.",
+    intro: "Servicios y sus tipos (ej. Cortes → Degradado, Taper) con precio, duración, detalle y fotos. Se usan en el inicio y en la agenda online.",
+    variants: true,
     fields: [
-      { key: "name", label: "Nombre", type: "text", placeholder: "Degradado" },
-      { key: "price", label: "Precio", type: "money", placeholder: "12000" },
-      { key: "durationMin", label: "Duración (minutos)", type: "number", placeholder: "45", hint: "Define cuánto tiempo bloquea en la agenda." },
+      { key: "name", label: "Nombre", type: "text", placeholder: "Cortes" },
+      { key: "price", label: "Precio", type: "money", optional: true, placeholder: "12000", hint: "Solo si no tiene tipos." },
+      { key: "durationMin", label: "Duración (minutos)", type: "number", optional: true, placeholder: "45", hint: "Solo si no tiene tipos. Define cuánto tiempo bloquea en la agenda." },
       { key: "tag", label: "Etiqueta", type: "text", optional: true, placeholder: "Más pedido", hint: "Opcional. Aparece sobre la foto en el inicio." },
       { key: "description", label: "Descripción", type: "textarea" },
       { key: "imageUrl", label: "Foto", type: "image" },
       visibleField("Si lo ocultas, no aparece en el inicio ni se puede reservar."),
     ],
-    summary: (s) => ({
-      title: s.name,
-      subtitle: s.description,
-      meta: [clp.format(s.price), `${s.durationMin} min`, ...(s.tag ? [s.tag] : []), `${s.appointmentCount} citas`],
-      image: s.imageUrl,
-    }),
+    summary: (s) => {
+      const types = s.variants.filter((v) => v.active);
+      const prices = types.map((v) => v.price);
+      return {
+        title: s.name,
+        subtitle: s.description,
+        meta: [
+          ...(types.length
+            ? [
+                `${types.length} ${types.length === 1 ? "tipo" : "tipos"}`,
+                Math.min(...prices) === Math.max(...prices)
+                  ? clp.format(prices[0])
+                  : `${clp.format(Math.min(...prices))} – ${clp.format(Math.max(...prices))}`,
+              ]
+            : s.price !== null
+              ? [clp.format(s.price), `${s.durationMin} min`]
+              : ["Sin precio: no se puede reservar"]),
+          ...(s.tag ? [s.tag] : []),
+          `${s.appointmentCount} citas`,
+        ],
+        image: s.imageUrl,
+      };
+    },
   },
   barbers: {
     tab: "Barberos",
@@ -142,6 +162,7 @@ function toDraft(kind: ContentKind, item: Item | null): Draft {
     draft[f.key] = f.type === "toggle" ? (item ? Boolean(value) : f.key === "active") : value == null ? "" : String(value);
   }
   if (CONFIG[kind].schedule) draft.schedule = scheduleToDraft(item ? (item as ContentItems["barbers"]).schedule : []);
+  if (CONFIG[kind].variants) draft.variants = variantsToDraft(item ? (item as ContentItems["services"]).variants : []);
   return draft;
 }
 
@@ -154,6 +175,7 @@ function toPayload(kind: ContentKind, draft: Draft) {
     else payload[f.key] = String(value).trim();
   }
   if (CONFIG[kind].schedule) payload.schedule = draftToSchedule(draft.schedule as DayDraft[]);
+  if (CONFIG[kind].variants) payload.variants = draftToVariants(draft.variants as VariantDraft[]);
   return payload;
 }
 
@@ -397,6 +419,9 @@ export default function AdminPanel({ initialContent, requiresLogin }: { initialC
               ))}
               {CONFIG[editing.kind].schedule && (
                 <ScheduleEditor value={editing.draft.schedule as DayDraft[]} onChange={(v) => setDraft("schedule", v)} />
+              )}
+              {CONFIG[editing.kind].variants && (
+                <VariantsEditor value={editing.draft.variants as VariantDraft[]} onChange={(v) => setDraft("variants", v)} />
               )}
             </div>
 

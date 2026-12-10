@@ -1,7 +1,8 @@
 import { addDays, dateRange, isValidDate, shopNow } from "../domain/clock";
 import { DomainError } from "../domain/errors";
 import { BOOKING_WINDOW_DAYS, MIN_NOTICE_MINUTES, freeSlots, hoursFor } from "../domain/schedule";
-import type { Appointment, Barber, EmailStatus, Service } from "../domain/types";
+import { resolveSelection, totals } from "../domain/selection";
+import type { Appointment, Barber, EmailStatus, Selection } from "../domain/types";
 import type { AppointmentRepository, CatalogRepository } from "../repositories/types";
 import type { Mailer } from "./mailer";
 
@@ -11,13 +12,13 @@ export interface BarberAvailability {
 }
 
 export interface Availability {
-  serviceId: number;
+  durationMin: number; // duración total de lo elegido
   today: string;
   barbers: BarberAvailability[]; // solo barberos y días con horas libres
 }
 
 export interface CreateAppointmentInput {
-  serviceId: number;
+  items: Selection[];
   barberId: number | null; // null = cualquier barbero disponible
   date: string;
   startMinute: number;
@@ -36,22 +37,20 @@ interface Deps {
 }
 
 export function createBookingService({ catalog, appointments, mailer, now = () => new Date() }: Deps) {
-  function slotsFor(barber: Barber, service: Service, date: string, booked: Appointment[], today: ReturnType<typeof shopNow>) {
+  function slotsFor(barber: Barber, durationMin: number, date: string, booked: Appointment[], today: ReturnType<typeof shopNow>) {
     if (date < today.date) return [];
     const earliest = date === today.date ? today.minute + MIN_NOTICE_MINUTES : 0;
     const busy = booked.filter((a) => a.barberId === barber.id && a.date === date);
-    return freeSlots(hoursFor(barber, date), busy, service.durationMin, earliest);
+    return freeSlots(hoursFor(barber, date), busy, durationMin, earliest);
   }
 
-  async function requireService(id: number) {
-    const service = await catalog.findService(id);
-    if (!service) throw new DomainError("NOT_FOUND", "El servicio no existe.");
-    return service;
+  async function resolveItems(selection: Selection[]) {
+    return resolveSelection(await catalog.listServices(), selection);
   }
 
   return {
-    async getAvailability(serviceId: number): Promise<Availability> {
-      const service = await requireService(serviceId);
+    async getAvailability(selection: Selection[]): Promise<Availability> {
+      const { durationMin } = totals(await resolveItems(selection));
       const today = shopNow(now());
       const days = dateRange(today.date, BOOKING_WINDOW_DAYS);
       const [barbers, booked] = await Promise.all([
@@ -60,13 +59,13 @@ export function createBookingService({ catalog, appointments, mailer, now = () =
       ]);
 
       return {
-        serviceId,
+        durationMin,
         today: today.date,
         barbers: barbers
           .map((barber) => ({
             barberId: barber.id,
             days: days
-              .map((date) => ({ date, slots: slotsFor(barber, service, date, booked, today) }))
+              .map((date) => ({ date, slots: slotsFor(barber, durationMin, date, booked, today) }))
               .filter((d) => d.slots.length > 0),
           }))
           .filter((b) => b.days.length > 0),
@@ -84,7 +83,9 @@ export function createBookingService({ catalog, appointments, mailer, now = () =
         throw new DomainError("VALIDATION", "Fecha u hora inválida.");
       }
 
-      const service = await requireService(input.serviceId);
+      if (!Array.isArray(input.items)) throw new DomainError("VALIDATION", "Elige al menos un servicio.");
+      const items = await resolveItems(input.items);
+      const { durationMin, price } = totals(items);
       const today = shopNow(now());
       if (input.date > addDays(today.date, BOOKING_WINDOW_DAYS - 1)) {
         throw new DomainError("VALIDATION", "Solo se puede reservar dentro de los próximos 14 días.");
@@ -99,17 +100,17 @@ export function createBookingService({ catalog, appointments, mailer, now = () =
       const appointment = await appointments.transaction(async (repo) => {
         const booked = await repo.list({ from: input.date, to: input.date, status: "CONFIRMED" });
         const barber = candidates.find((b) =>
-          slotsFor(b, service, input.date, booked, today).includes(input.startMinute),
+          slotsFor(b, durationMin, input.date, booked, today).includes(input.startMinute),
         );
         if (!barber) throw new DomainError("CONFLICT", "Esa hora ya no está disponible. Elige otra, por favor.");
 
         return repo.create({
           barberId: barber.id,
-          serviceId: service.id,
+          items,
           date: input.date,
           startMinute: input.startMinute,
-          durationMin: service.durationMin,
-          price: service.price,
+          durationMin,
+          price,
           clientName,
           clientPhone,
           clientEmail,
@@ -118,7 +119,7 @@ export function createBookingService({ catalog, appointments, mailer, now = () =
       });
 
       const barber = allBarbers.find((b) => b.id === appointment.barberId)!;
-      const emailStatus: EmailStatus = await mailer.sendBookingConfirmation(appointment, barber, service);
+      const emailStatus: EmailStatus = await mailer.sendBookingConfirmation(appointment, barber);
       return { appointment, emailStatus };
     },
 

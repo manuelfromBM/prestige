@@ -687,3 +687,326 @@
   .barberGrid,
   .serviceGrid { grid-template-columns: 1fr; }
 }
+
+/* Paso 1: servicios con tipos (selección múltiple) */
+.panelHint {
+  color: var(--clr-slate);
+  font-size: 0.9rem;
+  margin: -0.75rem 0 1.25rem;
+}
+
+.serviceList {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.serviceBlock,
+.variant {
+  scroll-margin-top: 2rem;
+  border-radius: 14px;
+}
+
+.serviceBlockHighlight .serviceTitle { color: var(--clr-red-bright); }
+
+.serviceHeader { margin-bottom: 0.75rem; }
+
+.serviceTitle {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin: 0;
+}
+
+.serviceCount {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--clr-red);
+  color: var(--clr-white);
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  letter-spacing: 0;
+}
+
+.serviceDescription {
+  color: var(--clr-slate);
+  font-size: 0.9rem;
+  margin: 0.25rem 0 0;
+}
+
+.variant {
+  display: flex;
+  flex-direction: column;
+  background: var(--clr-bg);
+  border: 1px solid var(--clr-border);
+  border-radius: 12px;
+  overflow: hidden;
+  transition: border-color var(--transition), background-color var(--transition);
+}
+
+.variant:hover { border-color: var(--clr-red-muted); }
+
+.variant.optionSelected { border-color: var(--clr-red); }
+
+.variantMedia {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: #000;
+  cursor: zoom-in;
+}
+
+.variantImg {
+  object-fit: cover;
+  filter: grayscale(35%);
+  transition: filter var(--transition), transform var(--transition);
+}
+
+.variantMedia:hover .variantImg,
+.optionSelected .variantImg {
+  filter: grayscale(0%);
+}
+
+.variantPhotos {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.75);
+  color: var(--clr-white);
+  font-size: 0.72rem;
+}
+
+.variantBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  flex: 1;
+  width: 100%;
+  padding: 0.9rem 1rem 1rem;
+  border: none;
+  background: transparent;
+  color: var(--clr-white);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.variantTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  border: 1px solid var(--clr-slate-dark);
+  color: var(--clr-slate);
+  font-size: 0.95rem;
+  line-height: 1;
+  transition: background-color var(--transition), border-color var(--transition);
+}
+
+.optionSelected .check {
+  background: var(--clr-red);
+  border-color: var(--clr-red);
+  color: var(--clr-white);
+}
+
+.variantDescription {
+  color: var(--clr-slate);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.selectionBar {
+  position: sticky;
+  bottom: 1rem;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-top: 1.75rem;
+  padding: 0.85rem 0.85rem 0.85rem 1.25rem;
+  border: 1px solid var(--clr-border);
+  border-radius: 999px;
+  background: rgba(20, 20, 20, 0.94);
+  backdrop-filter: blur(8px);
+}
+
+.selectionInfo {
+  font-size: 0.9rem;
+  color: var(--clr-slate);
+}
+
+.selectionInfo strong { color: var(--clr-white); }
+
+.selectionBar .primary:disabled { cursor: not-allowed; }
+
+/* Resumen con varios servicios */
+.summaryItems {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+}
+
+.summaryItems li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--clr-border);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.summaryItems li > span:first-child { flex: 1; }
+
+.summaryItemPrice {
+  color: var(--clr-slate);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.summaryRemove {
+  border: none;
+  background: none;
+  color: var(--clr-slate-dark);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.1rem;
+}
+
+.summaryRemove:hover { color: var(--clr-red-bright); }
+
+.summaryEmptyText {
+  color: var(--clr-slate-dark);
+  font-size: 0.9rem;
+  margin: 0 0 0.5rem;
+}
+
+/* Visor de fotos */
+.gallery {
+  width: min(680px, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: 0;
+  border: 1px solid var(--clr-border);
+  border-radius: var(--radius-card);
+  background: var(--clr-surface);
+  color: var(--clr-white);
+}
+
+.gallery::backdrop { background: rgba(0, 0, 0, 0.8); }
+
+.galleryInner { padding: 1rem; }
+
+.galleryHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.galleryTitle {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin: 0;
+}
+
+.galleryClose {
+  border: none;
+  background: none;
+  color: var(--clr-slate);
+  font-size: 1.75rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.galleryClose:hover { color: var(--clr-white); }
+
+.galleryStage {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
+}
+
+.galleryImg { object-fit: contain; }
+
+.galleryNav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2.5rem;
+  height: 2.5rem;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: var(--clr-white);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.galleryNav:hover { background: var(--clr-red); }
+
+.galleryPrev { left: 0.6rem; }
+.galleryNext { right: 0.6rem; }
+
+.galleryCount {
+  text-align: center;
+  color: var(--clr-slate);
+  font-size: 0.85rem;
+  margin: 0.6rem 0 0;
+}
+
+@media (max-width: 600px) {
+  .selectionBar {
+    border-radius: 14px;
+    bottom: 0.5rem;
+  }
+  .selectionBar .primary { width: 100%; }
+}
+
+/* Móvil: tarjetas horizontales para no alargar tanto la lista */
+@media (max-width: 600px) {
+  .variant { flex-direction: row; }
+  .variantMedia {
+    flex: none;
+    width: 104px;
+    aspect-ratio: auto;
+    min-height: 104px;
+  }
+  .variantPhotos {
+    right: 0.3rem;
+    bottom: 0.3rem;
+    font-size: 0.65rem;
+  }
+  .variantBody { padding: 0.75rem 0.85rem; }
+}

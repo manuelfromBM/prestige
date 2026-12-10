@@ -1,4 +1,4 @@
-import type { ContentInput, ContentKind } from "../domain/content";
+import { MAX_VARIANT_IMAGES, type ContentInput, type ContentKind, type VariantItem } from "../domain/content";
 import { DomainError } from "../domain/errors";
 import type { WorkingHours } from "../domain/types";
 import type { ContentRepository } from "../repositories/types";
@@ -88,19 +88,64 @@ function schedule(raw: unknown): WorkingHours[] {
     .sort((a, b) => a.weekday - b.weekday);
 }
 
+// prefix: "Degradado: " para los tipos, "" para el servicio
+function duration(body: Body, prefix: string, optional: boolean) {
+  const label = prefix ? `${prefix}la duración` : "La duración";
+  const value = optional
+    ? integer(body, "durationMin", label, 5, 480, true)
+    : integer(body, "durationMin", label, 5, 480);
+  if (value !== null && value % 5 !== 0) invalid(`${label} debe ser múltiplo de 5 minutos.`);
+  return value;
+}
+
+function variants(raw: unknown): VariantItem[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) invalid("Los tipos no son válidos.");
+  if (raw.length > 30) invalid("Un servicio admite hasta 30 tipos.");
+  const names = new Set<string>();
+  return raw.map((row: Body, i) => {
+    if (!row || typeof row !== "object") invalid("Los tipos no son válidos.");
+    const name = text(row, "name", `Tipo ${i + 1}: el nombre`, { max: 60 });
+    const prefix = `${name}: `;
+    if (names.has(name.toLowerCase())) invalid(`Hay dos tipos llamados “${name}”.`);
+    names.add(name.toLowerCase());
+    const id = row.id === null || row.id === undefined ? null : Number(row.id);
+    if (id !== null && !Number.isInteger(id)) invalid("Los tipos no son válidos.");
+    if (!Array.isArray(row.images)) invalid(`${prefix}las fotos no son válidas.`);
+    if (row.images.length > MAX_VARIANT_IMAGES) invalid(`${prefix}admite hasta ${MAX_VARIANT_IMAGES} fotos.`);
+    return {
+      id,
+      name,
+      description: text(row, "description", `${prefix}la descripción`, { max: 400, optional: true }),
+      images: row.images.map((url: unknown) => link({ url }, "url", `${prefix}cada foto`)!),
+      durationMin: duration(row, prefix, false)!,
+      price: integer(row, "price", `${prefix}el precio`, 0, MAX_PRICE),
+      active: visible(row),
+    };
+  });
+}
+
 // ── Validación por tipo de contenido ──────────────────────────────
 
 const parsers: { [K in ContentKind]: (body: Body) => ContentInput<K> } = {
   services: (b) => {
-    const durationMin = integer(b, "durationMin", "La duración", 5, 480);
-    if (durationMin % 5 !== 0) invalid("La duración debe ser múltiplo de 5 minutos.");
+    const types = variants(b.variants);
+    // Sin tipos visibles, el servicio se reserva con su propio precio y duración
+    const simple = !types.some((v) => v.active);
+    const price = integer(b, "price", "El precio", 0, MAX_PRICE, true);
+    const durationMin = duration(b, "", true);
+    if (simple && visible(b) && (price === null || durationMin === null)) {
+      invalid("Agrega al menos un tipo visible, o completa el precio y la duración del servicio.");
+    }
+    if ((price === null) !== (durationMin === null)) invalid("Completa el precio y la duración, o deja ambos vacíos.");
     return {
       name: text(b, "name", "El nombre", { max: 60 }),
       description: text(b, "description", "La descripción", { max: 200 }),
       imageUrl: link(b, "imageUrl", "La imagen")!,
       tag: text(b, "tag", "La etiqueta", { max: 24, optional: true }) || null,
       durationMin,
-      price: integer(b, "price", "El precio", 0, MAX_PRICE),
+      price,
+      variants: types,
       active: visible(b),
     };
   },
@@ -184,9 +229,12 @@ export function createContentService({ content }: { content: ContentRepository }
       return {
         services: all.services
           .filter((s) => s.active)
-          .map(({ id, name, description, imageUrl, tag, durationMin, price }) => ({
-            id, name, description, imageUrl, tag, durationMin, price,
-          })),
+          .map(({ id, name, description, imageUrl, tag, durationMin, price, variants }) => {
+            const types = variants.filter((v) => v.active);
+            // Precio "desde": el más barato de sus tipos visibles, o el propio si no tiene
+            const fromPrice = types.length ? Math.min(...types.map((v) => v.price)) : price;
+            return { id, name, description, imageUrl, tag, durationMin, fromPrice, typeCount: types.length };
+          }),
         barbers: all.barbers
           .filter((b) => b.active)
           .map(({ id, name, role, imageUrl, experienceYears, instagram }) => ({

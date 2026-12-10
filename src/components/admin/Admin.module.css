@@ -865,3 +865,119 @@ textarea.input {
     flex: 0 0 4.25rem;
   }
 }
+
+/* Tipos de un servicio */
+.variants {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.85rem;
+  border: 1px solid var(--clr-border);
+  border-radius: 12px;
+  padding: 0.75rem 1rem 1rem;
+  margin: 0;
+  min-width: 0;
+}
+
+.variants legend { padding: 0 0.35rem; }
+
+.variantCard {
+  align-self: stretch;
+  border: 1px solid var(--clr-border);
+  border-radius: 12px;
+  background: var(--clr-bg);
+  padding: 0.75rem 0.9rem 0.9rem;
+}
+
+.variantHidden { opacity: 0.6; }
+
+.variantHead {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.variantLabel {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.95rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.variantFields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85rem 1rem;
+}
+
+.variantCard .input { background: var(--clr-surface); }
+
+.imageList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+}
+
+.imageItem {
+  position: relative;
+  width: 120px;
+  aspect-ratio: 4 / 3;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--clr-border);
+  background: var(--clr-surface);
+}
+
+.imageItem img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.imageMain,
+.imageAction {
+  position: absolute;
+  left: 0.3rem;
+  bottom: 0.3rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.65rem;
+  color: var(--clr-white);
+  background: rgba(0, 0, 0, 0.75);
+  border: none;
+}
+
+.imageMain { background: var(--clr-red); }
+
+.imageAction { cursor: pointer; }
+.imageAction:hover { background: var(--clr-red-muted); }
+
+.imageRemove {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.75);
+  color: var(--clr-white);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.imageRemove:hover { background: var(--clr-red); }
+
+@media (max-width: 600px) {
+  .variantFields { grid-template-columns: 1fr; }
+}
